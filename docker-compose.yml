@@ -1,0 +1,109 @@
+version: "3.9"
+
+x-timescaledb-service: &timescaledb-base
+  image: timescale/timescaledb:${TIMESCALEDB_TAG:-latest-pg17}
+  deploy:
+    resources:
+      limits:
+        memory: ${POSTGRES_MEMORY_LIMIT:-3G}
+      reservations:
+        memory: ${POSTGRES_MEMORY_RESERVATION:-1G}
+  restart: always
+  shm_size: ${POSTGRES_SHM_SIZE:-1g}
+  ulimits:
+    nofile: ${POSTGRES_NOFILE_LIMIT:-262144}
+  env_file:
+    - config/common.env
+    - config/${DEPLOY_ENV:-dev}.env
+  command:
+    - "postgres"
+    - "-c"
+    - "shared_preload_libraries=timescaledb,pg_stat_statements"
+
+    - "-c"
+    - "shared_buffers=256MB"
+    - "-c"
+    - "effective_cache_size=1GB"
+    - "-c"
+    - "work_mem=32MB"
+    - "-c"
+    - "maintenance_work_mem=128MB"
+
+    - "-c"
+    - "max_worker_processes=4"
+    - "-c"
+    - "max_parallel_workers=2"
+    - "-c"
+    - "max_parallel_workers_per_gather=1"
+    - "-c"
+    - "max_parallel_maintenance_workers=1"
+
+    - "-c"
+    - "wal_level=replica"
+    - "-c"
+    - "max_wal_size=2GB"
+    - "-c"
+    - "min_wal_size=1GB"
+    - "-c"
+    - "checkpoint_timeout=15min"
+    - "-c"
+    - "checkpoint_completion_target=0.9"
+
+    - "-c"
+    - "random_page_cost=1.1"
+    - "-c"
+    - "effective_io_concurrency=200"
+    - "-c"
+    - "default_statistics_target=200"
+
+    - "-c"
+    - "autovacuum=on"
+    - "-c"
+    - "autovacuum_max_workers=2"
+    - "-c"
+    - "autovacuum_naptime=30s"
+    - "-c"
+    - "autovacuum_vacuum_cost_limit=2000"
+    - "-c"
+    - "autovacuum_work_mem=128MB"
+    - "-c"
+    - "vacuum_cost_delay=0"
+
+    - "-c"
+    - "pg_stat_statements.max=10000"
+    - "-c"
+    - "pg_stat_statements.track=all"
+    - "-c"
+    - "track_io_timing=on"
+    - "-c"
+    - "log_min_duration_statement=200ms"
+
+    - "-c"
+    - "timescaledb.max_background_workers=2"
+    - "-c"
+    - "timescaledb.max_open_chunks_per_insert=24"
+    - "-c"
+    - "timescaledb.max_chunks_to_merge=8"
+    - "-c"
+    - "jit=off"
+  healthcheck:
+    test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB -h 127.0.0.1"]
+    interval: 10s
+    timeout: 5s
+    retries: 10
+  networks:
+    - db_net
+
+services:
+  timescaledb-primary:
+    <<: *timescaledb-base
+    container_name: ${STACK_NAME:-timescaledb}-${DEPLOY_ENV:-dev}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - ${HOST_DATA_DIR:-./data}:/var/lib/postgresql/data
+      - ${HOST_INITDB_DIR:-./initdb}:/docker-entrypoint-initdb.d:ro
+
+networks:
+  db_net:
+    driver: bridge
